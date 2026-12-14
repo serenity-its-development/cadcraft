@@ -17,13 +17,14 @@ mod export;
 #[cfg(any(target_arch = "wasm32", test))]
 mod handoff;
 #[cfg(target_arch = "wasm32")]
+mod carrier;
+#[cfg(target_arch = "wasm32")]
 mod host;
 
 #[cfg(target_arch = "wasm32")]
 mod web {
     use cadcraft_engine::Session;
     use cadcraft_ui_egui::{CadApp, Services};
-    use wasm_bindgen::JsCast as _;
 
     const CANVAS_ID: &str = "cadcraft_canvas";
     const LOADING_ID: &str = "cadcraft_loading";
@@ -187,7 +188,7 @@ mod web {
         let app_bridge = bridge.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
-            let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
+            let Some(canvas) = crate::carrier::canvas(CANVAS_ID) else {
                 log::error!("missing <canvas id=\"{CANVAS_ID}\">");
                 return;
             };
@@ -197,7 +198,9 @@ mod web {
             {
                 create.instance_descriptor.backends = eframe::wgpu::Backends::GL;
             }
-            let result = eframe::WebRunner::new()
+            let runner = eframe::WebRunner::new();
+            crate::carrier::keep(&runner);
+            let result = runner
                 .start(
                     canvas,
                     options,
