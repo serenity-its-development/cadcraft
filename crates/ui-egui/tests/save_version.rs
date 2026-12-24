@@ -32,6 +32,10 @@ fn default_save_version_applies_to_new_drawings_and_persists() {
     app.run("ui.saveas", Value::Null).unwrap();
     assert_eq!(std::fs::read(picked()).unwrap(), b"plain");
     let _ = std::fs::remove_file(picked());
+    // SAVE typed on an untitled drawing asks for a file as QSAVE does.
+    app.run("new", json!({})).unwrap();
+    assert_eq!(app.cmdline("save"), None);
+    assert!(std::fs::remove_file(picked()).is_ok(), "typed SAVE saves");
 
     // Menu items, preferences (bad values ignored) and resetting the palettes.
     app.start("ui.saveversion.2004");
