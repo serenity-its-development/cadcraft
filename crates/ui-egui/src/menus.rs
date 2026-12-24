@@ -657,6 +657,27 @@ pub fn run_transparent(app: &mut CadApp, id: &str) {
     }
 }
 
+/// Ctrl+S pressed inside a field: the field gives up the keyboard, so it keeps what was typed, and the save runs on the next
+/// frame (true). Ignoring it, as the other shortcuts are ignored there, looks like a save and loses the work.
+fn save_from_field(ctx: &egui::Context) -> bool {
+    let pending = egui::Id::new("oneos.save-from-field");
+    if ctx.data_mut(|d| d.remove_temp::<bool>(pending)).is_some() {
+        return true;
+    }
+    let held = ctx.egui_wants_keyboard_input();
+    let save = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+    if held && ctx.input_mut(|i| !i.modifiers.shift && !i.modifiers.alt && i.consume_shortcut(&save)) {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        ctx.data_mut(|d| d.insert_temp(pending, true));
+        ctx.request_repaint();
+    }
+    false
+}
+
 /// Keyboard shortcuts and function keys.
 pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
     use egui::{Key, KeyboardShortcut, Modifiers};
@@ -701,6 +722,9 @@ pub fn shortcuts(app: &mut CadApp, ctx: &egui::Context) {
     // A palette toggle is global even while its expression field owns keyboard focus.
     if ctx.input_mut(|i| i.consume_shortcut(&sc(cmd, Key::Num8))) {
         run_transparent(app, "ui.toggle.quickcalc");
+    }
+    if save_from_field(ctx) {
+        activate(app, "qsave");
     }
     if ctx.egui_wants_keyboard_input() {
         return;
@@ -843,5 +867,38 @@ mod units_dialog_tests {
         assert!(app.ui.dialog.is_none(), "JSON calls never open dialogs");
         let h = &app.session.doc().unwrap().header;
         assert_eq!((h.i64("LUNITS", 0), h.i64("LUPREC", 0), h.i64("INSUNITS", 0)), (4, 3, 4));
+    }
+}
+
+#[cfg(test)]
+mod save_from_field_tests {
+    #[test]
+    fn ctrl_s_in_a_field_saves_once_the_field_let_go() {
+        // (the field had focus at the end, its text was committed, saves)
+        let saves = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
+        let seen = saves.clone();
+        let mut text = String::from("name");
+        let mut frame = 0;
+        let mut h = egui_kittest::Harness::new_ui(move |ui| {
+            let (mut n, mut lost) = seen.get();
+            if super::save_from_field(ui.ctx()) {
+                assert_eq!(lost, 1, "the field lets go before the save");
+                n += 1;
+            }
+            let r = ui.text_edit_singleline(&mut text);
+            if frame == 0 {
+                r.request_focus();
+            }
+            frame += 1;
+            lost += i32::from(r.lost_focus());
+            seen.set((n, lost));
+        });
+        h.run_steps(3);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+        h.run_steps(4);
+        assert_eq!(saves.get().0, 1, "one press, one save");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+        h.run_steps(3);
+        assert_eq!(saves.get().0, 1, "with no field focused the ordinary shortcut has it");
     }
 }
